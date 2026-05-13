@@ -6,7 +6,7 @@
 
     <groupId>io.acosom</groupId>
     <artifactId>flink-sql-runner</artifactId>
-    <version>0.1.0-flink-1.20-SNAPSHOT</version>
+    <version>0.1.0-flink-2.0-SNAPSHOT</version>
 
     <name>flink-sql-runner</name>
     <description>Standalone Flink job that loads a SQL script and executes its statements via the Table API.</description>
@@ -24,8 +24,8 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
-        <flink.version>1.20.4</flink.version>
-        <flink.connector.kafka.version>3.3.0-1.20</flink.connector.kafka.version>
+        <flink.version>2.0.1</flink.version>
+        <flink.connector.kafka.version>4.0.1-2.0</flink.connector.kafka.version>
         <commons.lang3.version>3.14.0</commons.lang3.version>
         <log4j.version>2.23.1</log4j.version>
         <slf4j.version>2.0.13</slf4j.version>

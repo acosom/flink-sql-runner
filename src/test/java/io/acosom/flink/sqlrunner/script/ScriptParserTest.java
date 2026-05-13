@@ -87,8 +87,8 @@ class ScriptParserTest {
         assertThat(script.getStatements().get(2).toString()).isEqualTo(
                 "EXECUTE STATEMENT SET BEGIN\n"
                         + "INSERT INTO `SINK_TABLE_V1`\n"
-                        + "(SELECT `id`, `name`\n"
-                        + "FROM `SOURCE_TABLE_V1`)\n"
+                        + "SELECT `id`, `name`\n"
+                        + "FROM `SOURCE_TABLE_V1`\n"
                         + ";\n"
                         + "END");
 

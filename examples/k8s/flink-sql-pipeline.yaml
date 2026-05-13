@@ -3,7 +3,7 @@
 #
 # Prerequisites:
 #   - Flink Kubernetes Operator installed in the cluster
-#   - The runner image available (e.g. ghcr.io/acosom/flink-sql-runner:v0.1.0-flink-1.20)
+#   - The runner image available (e.g. ghcr.io/acosom/flink-sql-runner:v0.1.0-flink-2.0)
 #   - Kafka broker + Schema Registry reachable from the cluster
 #
 # Apply with:
@@ -18,8 +18,8 @@ kind: FlinkDeployment
 metadata:
   name: flink-sql-pipeline
 spec:
-  image: ghcr.io/acosom/flink-sql-runner:v0.1.0-flink-1.20
-  flinkVersion: v1_20
+  image: ghcr.io/acosom/flink-sql-runner:v0.1.0-flink-2.0
+  flinkVersion: v2_0
   flinkConfiguration:
     taskmanager.numberOfTaskSlots: "2"
   serviceAccount: flink
