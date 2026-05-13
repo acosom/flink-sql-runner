@@ -1,0 +1,26 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "flink-helm-chart.fullname" . }}-pod-monitor
+spec:
+  podMetricsEndpoints:
+    - path: /
+      port: metrics
+      relabelings:
+        - action: replace
+          regex: (.*)
+          replacement: $1
+          sourceLabels:
+            - __meta_kubernetes_pod_label_app
+          targetLabel: application
+        - action: replace
+          regex: (.*)
+          replacement: $1
+          sourceLabels:
+            - __meta_kubernetes_pod_label_component
+          targetLabel: component
+  selector:
+    matchLabels:
+      app: {{ include "flink-helm-chart.fullname" . }}-flinkdeployment
+{{- end }}

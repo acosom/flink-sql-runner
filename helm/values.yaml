@@ -1,0 +1,220 @@
+# Name of the config-map holding sql-script in key 'sql-script.sql'
+sqlScriptConfigMap: "sql-script-configmap"
+
+# Image can be overwritten to fetch the image from the artifactory.
+sqlRunnerImage: artifactory.rch.cloud:443/sl-operational-services-images/flink-sql-runner
+
+# Secrets
+imagePullSecrets:
+  - rch-artifactory-auth
+
+# Desired state of the job. 
+# If one wants to suspend a job 
+flinkJobState: running
+
+# The checkpointInterval between checkpoints. 
+# Depending on the SLA this must be set lower than 5min.
+checkpointInterval: "300000"
+
+# The checkpointTimeout can be optionally set. 
+# If not provided, it will be calculated as 3x the checkpointInterval. 
+checkpointTimeout:
+
+# Checkpoints that should be retained. 
+# This can be useful in case uploads of checkpoints fail due to e.g. network interrupts.
+checkpointsRetained: 10
+
+# Min pause between checkpoints such that processing is happening if checkpoints take longer than expected.
+# If checkpoints take longer than expected, the operators could make too little progress without a min pause.
+checkpointsMinPause: 0
+
+# Restarting job by setting a random number to restartNonce of FlinkDeployment
+# Setting a different restartNonce from the one before will lead to a restart.
+# This helps delaing with transient problems. 
+forceRestart: false
+
+# Savepoints can be triggered manually by setting a random integer, different from the one before.
+savepointTriggerNonce: 0
+
+# S3 configuration
+s3:
+  enabled: false
+  endpoint: http://localhost:9001
+  pathStyleAccess: true
+  accessKey: ''
+  secretKey: ''
+
+# RocksDB Settings
+rocksdb:
+  incrementalCheckpoints: true
+  localDir: /flink-data-ephemeral
+
+# Savepoint directory
+savepointDir: file:///flink-data/savepoints
+
+# Checkpoint directory 
+checkpointDir: file:///flink-data/checkpoints
+
+# Job HA directory
+haDir: file:///flink-data/job-ha 
+
+# Periodic savepoints triggered by the operator
+# Default for 48h, each 4h a savepoint => 12 savepoints   
+periodicSavepointInterval: 4h
+savepointHistoryMaxAge: 2d
+savepointHistoryMaxCount: 12
+
+
+# Storage-Class for Persistent-Volume-Claim (must support ReadWriteMany)
+pvcStorageClassName: rch-default-filer-rwo-rwx
+
+# Storage-Size for Persistent-Volume-Claim
+pvcStorageSize: 1Gi
+
+# Recovery Dir for kubernetes high availabilty 
+# haDir: file:///flink-data/recovery
+
+# Sets the parallelism of tasks of your job. 
+# Flink can execute operators in parallel to improve throughput. 
+# As many operators as possible are chained into tasks. 
+# The level of parallelism denotes how many parallel instances of a task are executed.
+# The autoscaler could help achieve automating this. 
+# Estimation of distribution: 
+# In case your job consumes a source topic with 12 partitions and you want 12 consumer tasks, the parallelism can be set to 12.
+parallelism: 12
+
+# Controls how many tasks the Task Manager (JVM) accepts.
+# The number of task slots in a TaskManager indicates the number of concurrent processing tasks. 
+# Estimation of distribution: 
+# Assuming your operators are all chainable into one task and you consume a source topic with 12 partitions, 
+# you have set the parallelism to 12 to generate 12 consumers, you can set the taskSlots to 6 in order to spawn 2 Task Managers.
+# It might be that due to your topology some operator can't be chained and Flink sends those tasks to a separate TaskManager.
+# Chaining: 
+# Flink tries to chain multiple operators together into a single task if possible. 
+# This optimization is called operator chaining.
+# Task:
+# A Flink Task is executed by a dedicated thread. You can have multiple threads running in the same slot.
+# Each thread is called a SubTask.
+taskSlots: 6
+
+# Max Task Mangers
+# Number of TaskManager replicas. If defined, takes precedence over parallelism.
+# Estimation of distribution: 
+# Assuming your operators are all chainable into one task and you consume a source topic with 12 partitions, 
+# you have set the maxTaskManagers to 2, you have set the taskSlots to 6, 2 Task Managers will be spawned with each 6 consumers.
+# The preferable setting is parallelism since it allows to spawn more than maxTaskManagers if some operators aren't chainable.
+# maxTaskManagers: 2
+
+# Set parallelism max. 
+# In case you need to change parallelism.max all save- & checkpoints must be transformed using the State Processor API.
+# Also ensure to also alter the parallelism itself so that it becomes a multiple of this value.
+parallelismMax: 128
+
+# CPUs of the Jobmanager
+# If multiple CPUs are used you should also define multiple taskSlots. 
+jobManagerCPU: 0.1
+
+# Limit-Factor for JobManager-CPU (request * limit-factor = limit)
+jobManagerCPULimitFactor: "20.0"
+
+# Memory of the Jobmanager
+jobManagerMemory: "1024m"
+
+# Limit-Factor for Jobmanager-Memory (request * limit-factor = limit)
+jobManagerMemoryLimitFactor: "3.0"
+
+# CPU of the TaskManager
+taskManagerCPU: "0.1"
+
+# Limit-Factor for TaskManager-CPU (request * limit-factor = limit)
+taskManagerCPULimitFactor: "20.0"
+
+# Memory of the TaskManager
+taskManagerMemory: "1024m"
+
+# Limit-Factor for TaskManager-Memory (request * limit-factor = limit)
+taskManagerMemoryLimitFactor: "3.0"
+
+# Fraction of Total Flink Memory to be used as Managed Memory
+taskManagerMemoryManagedFraction: "0.4"
+
+# Defines the class resolution strategy when loading classes from user code, meaning whether to first check the user code jar ("child-first") or the application classpath ("parent-first")
+classLoaderResolveOrder: parent-first
+
+# Defines template for ingress
+ingressTemplate: localhost
+
+# Enable Flame Graphs
+enableFlameGraph: false
+
+# Configurations to enable monitoring based on openshift user workload monitoring
+monitoring:
+  enabled: true
+  port: 9249
+  prometheusRules:
+    enabled: true
+    environment: ci
+    enableAll: false
+    jobManagerDown:
+      enabled: true
+      firingWaitTime: 5m
+      minReplicas: 1
+    failedCheckpoints:
+      enabled: true
+      threshold: 3
+    checkpointDuration:
+      enabled: true
+      firingWaitTime: 10m
+      timeoutRatioThreshold: 0.5
+    jobManagerDowntime:
+      enabled: true
+      uptimeRatioThreshold: 0.99
+    repeatedRestarts:
+      enabled: true
+      threshold: 2
+    slowRestart:
+      enabled: true
+      thresholdMs: 20000
+    taskSlotsUsage:
+      enabled: false
+      firingWaitTime: 10m
+      usageRatioThreshold: 0.5
+    taskManagerDown:
+      enabled: true
+      firingWaitTime: 10m
+      minReplicas: 1
+    taskKafkaConsumerLag:
+      enabled: true
+      firingWaitTime: 10m
+      criticalConsumerLag: 0
+
+  alertmanager:
+    enabled: true
+    slack:
+      enabled: false
+      channel: '#my-slack-channel'
+      apiUrlSecret:
+        name: slack-alerting
+        key: SLACK_API_URL
+    zis:
+      enabled: false
+      environment: "MY_STAGE"
+      url: "#my-zis-url"
+      rchCmdId: "MY_APP"
+      rchEamUid: "1234"
+      apiUsernameSecret:
+        name: zis-alerting
+        key: ZIS_USERNAME
+      apiPasswordSecret:
+        name: zis-alerting
+        key: ZIS_PASSWORD
+      severityForAlert: "critical"
+      insecureSkipVerify: true
+      sendResolve: true
+additionalVolumeMount: []
+#  - mountPath: /data/additional
+#    name: additional-volume
+additionalVolume: []
+#  - name: additional-volume
+#    persistentVolumeClaim:
+#      claimName: my-pvc

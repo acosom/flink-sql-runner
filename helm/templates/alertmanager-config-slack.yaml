@@ -1,0 +1,48 @@
+{{- if and .Values.monitoring.alertmanager.enabled .Values.monitoring.alertmanager.slack.enabled }}
+apiVersion: monitoring.coreos.com/v1beta1
+kind: AlertmanagerConfig
+metadata:
+  name: {{ include "flink-helm-chart.fullname" . }}-routing
+spec:
+  receivers:
+    - name: {{ include "flink-helm-chart.fullname" . }}-slack-receiver
+      slackConfigs:
+        - channel: '{{ .Values.monitoring.alertmanager.slack.channel }}'
+          sendResolved: true
+          title: >-
+            [{{ "{{" }} .Status | toUpper -{{ "}}" }}
+            {{ "{{" }} if eq .Status "firing" {{ "}}" }}:{{ "{{" }}.Alerts.Firing | len {{ "}}" }}{{ "{{" }}- end -{{ "}}" }} ]
+            {{ "{{" }} .CommonLabels.environment | toUpper {{ "}}" }} {{ "{{" }} .CommonLabels.application {{ "}}" }}
+          text: |-
+            {{ "{{" }}- range .Alerts {{ "}}" }}
+            {{ "{{" }} .Annotations.displayName {{ "}}" }} - {{ "{{" }} .Annotations.description {{ "}}" }}
+            {{ "{{" }}- end {{ "}}" }}
+          footer: >-
+            cluster: {{ "{{" }} .CommonLabels.rchClusterName {{ "}}" }},
+            namespace: {{ "{{" }}.CommonLabels.namespace {{ "}}" }},
+            severity: {{ "{{" }}.CommonLabels.severity {{ "}}" }}
+          color: |-
+            {{ "{{" }} if eq .Status "firing" -{{ "}}" }}
+              {{ "{{" }} if eq .CommonLabels.severity "warning" -{{ "}}" }}
+                        warning
+              {{ "{{" }}- else if eq .CommonLabels.severity "critical" -{{ "}}" }}
+                        danger
+              {{ "{{" }}- else -{{ "}}" }}
+                        #439FE0
+              {{ "{{" }}- end -{{ "}}" }}
+            {{ "{{" }} else -{{ "}}" }}
+                        good
+            {{ "{{" }}- end {{ "}}" }}
+          apiURL:
+            key: {{ .Values.monitoring.alertmanager.slack.apiUrlSecret.key }}
+            name: {{ .Values.monitoring.alertmanager.slack.apiUrlSecret.name }}
+  route:
+    groupBy:
+      - application
+      - severity
+    matchers:
+      - matchType: =
+        name: application
+        value: {{ include "flink-helm-chart.fullname" . }}
+    receiver: {{ include "flink-helm-chart.fullname" . }}-slack-receiver
+{{- end }}
