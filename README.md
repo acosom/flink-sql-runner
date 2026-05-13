@@ -38,7 +38,8 @@ require rebuilding the runner; minor/major bumps do.
 java io.acosom.flink.sqlrunner.SqlRunnerMain /opt/flink/sql/my-pipeline.sql
 ```
 
-In a Flink Kubernetes Operator `FlinkDeployment`:
+In a Flink Kubernetes Operator `FlinkDeployment`, point the job spec at the
+runner JAR and pass the path to your mounted SQL file as the single argument:
 
 ```yaml
 spec:
@@ -48,8 +49,23 @@ spec:
     - /opt/flink/sql/my-pipeline.sql
 ```
 
-The Helm chart under `helm/` wires this up against a `ConfigMap` containing
-the SQL script.
+Bring your own deployment manifests — mount the SQL as a `ConfigMap` (or
+secret, or PVC) wherever the args path resolves, and set the `@@VAR@@`
+placeholders as pod env vars.
+
+A working starting point lives in [`examples/k8s/`](examples/k8s/):
+[`pipeline.sql`](examples/k8s/pipeline.sql) is a standalone Flink SQL file,
+and [`flink-sql-pipeline.yaml`](examples/k8s/flink-sql-pipeline.yaml) is the
+`FlinkDeployment` that mounts it as a `ConfigMap` and runs it through the
+runner. Apply with:
+
+```bash
+kubectl create configmap pipeline-sql --from-file=pipeline.sql
+kubectl apply -f flink-sql-pipeline.yaml
+```
+
+Sizing, monitoring, storage class and security are deliberately left for you
+to add per your cluster's conventions.
 
 ---
 

@@ -1,0 +1,56 @@
+# Minimal example: deploy a Flink SQL pipeline using flink-sql-runner via
+# the Flink Kubernetes Operator (https://nightlies.apache.org/flink/flink-kubernetes-operator-docs-stable/).
+#
+# Prerequisites:
+#   - Flink Kubernetes Operator installed in the cluster
+#   - The runner image available (e.g. ghcr.io/acosom/flink-sql-runner:v0.1.0-flink-1.20)
+#   - Kafka broker + Schema Registry reachable from the cluster
+#
+# Apply with:
+#   kubectl create configmap pipeline-sql --from-file=pipeline.sql
+#   kubectl apply -f flink-sql-pipeline.yaml
+#
+# Adapt freely — sizing, security, monitoring, storage class are deliberately
+# left out so they don't impose conventions on your cluster.
+
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: flink-sql-pipeline
+spec:
+  image: ghcr.io/acosom/flink-sql-runner:v0.1.0-flink-1.20
+  flinkVersion: v1_20
+  flinkConfiguration:
+    taskmanager.numberOfTaskSlots: "2"
+  serviceAccount: flink
+  jobManager:
+    resource:
+      memory: 1024m
+      cpu: 0.5
+  taskManager:
+    resource:
+      memory: 1024m
+      cpu: 0.5
+  podTemplate:
+    spec:
+      containers:
+        - name: flink-main-container
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: kafka.kafka.svc:9092
+            - name: SCHEMA_REGISTRY_URL
+              value: http://schema-registry.kafka.svc:8081
+          volumeMounts:
+            - name: sql
+              mountPath: /opt/flink/sql
+      volumes:
+        - name: sql
+          configMap:
+            name: pipeline-sql
+  job:
+    jarURI: local:///opt/flink/usrlib/flink-sql-runner.jar
+    entryClass: io.acosom.flink.sqlrunner.SqlRunnerMain
+    args:
+      - /opt/flink/sql/pipeline.sql
+    parallelism: 1
+    upgradeMode: stateless
