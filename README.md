@@ -1,10 +1,11 @@
 # flink-sql-runner
 
-A standalone Flink job that loads a `.sql` script from disk and executes its
-statements against a Flink `TableEnvironment`. Designed to be deployed once
-and pointed at any number of SQL pipelines without per-pipeline Java code.
+A standalone Flink job that loads a `.sql` script or a pre-compiled JSON plan
+from disk and executes it against a Flink `TableEnvironment`. Designed to be
+deployed once and pointed at any number of SQL pipelines without per-pipeline
+Java code.
 
-Two value-add features beyond plain `tEnv.executeSql(...)`:
+Value-add features beyond plain `tEnv.executeSql(...)`:
 
 - **`@@VARIABLE@@` placeholder resolution** — substitute environment variables
   into the script at runtime. Single quotes inside values are escaped so the
@@ -12,8 +13,18 @@ Two value-add features beyond plain `tEnv.executeSql(...)`:
 - **Auto-create Kafka topics** declared via `auto-create.*` hint properties on
   a `CREATE TABLE`. Hints are stripped before the statement reaches Flink so
   the planner doesn't complain about unknown options.
+- **UDF directory loading** — point the runner at a folder of JARs and they
+  all get registered on the `TableEnvironment` before your SQL runs.
+- **Compiled-plan execution** — run a pre-compiled Flink JSON plan (more
+  stable for production deployments than raw SQL).
 
 License: Apache 2.0.
+
+> [!NOTE]
+> This is the Flink 1.20 line. Some features (notably the `kafka-safe`
+> dead-letter-queue connectors) are only available on `main` (Flink 2.0)
+> because they depend on Kafka-connector APIs that don't exist in
+> `flink-connector-kafka 3.3.0-1.20`.
 
 ---
 
@@ -35,17 +46,27 @@ require rebuilding the runner; minor/major bumps do.
 ## Usage
 
 ```bash
-java io.acosom.flink.sqlrunner.SqlRunnerMain /opt/flink/sql/my-pipeline.sql
+java io.acosom.flink.sqlrunner.SqlRunnerMain --sqlfile /opt/flink/sql/my-pipeline.sql
 ```
 
-In a Flink Kubernetes Operator `FlinkDeployment`, point the job spec at the
-runner JAR and pass the path to your mounted SQL file as the single argument:
+### CLI arguments
+
+| Flag | Default | What it does |
+|---|---|---|
+| `-s, --sqlfile` | — | Path to a SQL script to execute. |
+| `-p, --planfile` | — | Path to a [compiled Flink JSON plan](https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/dev/table/sql/compiled-plans/) to execute. Mutually exclusive with `--sqlfile`. |
+| `-c, --config-dir` | — | Directory containing a Flink configuration YAML file. |
+| `-u, --udfpath` | — | Directory of UDF JARs to register on the `TableEnvironment` before script execution. |
+| `-m, --mode` | `STREAMING` | Flink execution mode: `STREAMING`, `BATCH`, or `AUTOMATIC`. |
+
+In a Flink Kubernetes Operator `FlinkDeployment`:
 
 ```yaml
 spec:
   jarURI: local:///opt/flink/usrlib/flink-sql-runner.jar
   entryClass: io.acosom.flink.sqlrunner.SqlRunnerMain
   args:
+    - --sqlfile
     - /opt/flink/sql/my-pipeline.sql
 ```
 
@@ -154,15 +175,10 @@ mvn jib:dockerBuild # builds a container image based on the Flink runtime
 
 ```
 src/main/java/io/acosom/flink/sqlrunner/
-├── SqlRunnerMain.java                  # CLI entry point
-├── script/
-│   ├── ScriptParser.java               # Calcite parse + table-spec extraction
-│   ├── Script.java                     # parsed statements + sidecar table specs
-│   └── TableSpec.java                  # one CREATE TABLE's distilled info
-├── template/
-│   └── PlaceholderResolver.java        # @@VAR@@ substitution
-└── kafka/
-    └── TopicProvisioner.java           # acts on auto-create.* hints via Kafka AdminClient
+├── SqlRunnerMain.java                  # Picocli CLI entry point
+├── script/                             # ScriptParser, Script, TableSpec
+├── template/                           # PlaceholderResolver (@@VAR@@)
+└── kafka/                              # TopicProvisioner (auto-create.*)
 ```
 
 ---
