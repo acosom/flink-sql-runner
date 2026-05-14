@@ -51,6 +51,7 @@ spec:
     jarURI: local:///opt/flink/usrlib/flink-sql-runner.jar
     entryClass: io.acosom.flink.sqlrunner.SqlRunnerMain
     args:
+      - --sqlfile
       - /opt/flink/sql/pipeline.sql
     parallelism: 1
     upgradeMode: stateless

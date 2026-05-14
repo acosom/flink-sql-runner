@@ -1,10 +1,11 @@
 # flink-sql-runner
 
-A standalone Flink job that loads a `.sql` script from disk and executes its
-statements against a Flink `TableEnvironment`. Designed to be deployed once
-and pointed at any number of SQL pipelines without per-pipeline Java code.
+A standalone Flink job that loads a `.sql` script or a pre-compiled JSON plan
+from disk and executes it against a Flink `TableEnvironment`. Designed to be
+deployed once and pointed at any number of SQL pipelines without per-pipeline
+Java code.
 
-Two value-add features beyond plain `tEnv.executeSql(...)`:
+Value-add features beyond plain `tEnv.executeSql(...)`:
 
 - **`@@VARIABLE@@` placeholder resolution** — substitute environment variables
   into the script at runtime. Single quotes inside values are escaped so the
@@ -12,8 +13,18 @@ Two value-add features beyond plain `tEnv.executeSql(...)`:
 - **Auto-create Kafka topics** declared via `auto-create.*` hint properties on
   a `CREATE TABLE`. Hints are stripped before the statement reaches Flink so
   the planner doesn't complain about unknown options.
+- **`kafka-safe` and `upsert-kafka-safe` connectors** with dead-letter-queue
+  behavior — a single un-deserializable message no longer kills the job.
+- **UDF directory loading** — point the runner at a folder of JARs and they
+  all get registered on the `TableEnvironment` before your SQL runs.
+- **Compiled-plan execution** — run a pre-compiled Flink JSON plan (more
+  stable for production deployments than raw SQL).
 
 License: Apache 2.0.
+
+The `kafka-safe` connector code is adapted from
+[DataSQRL/flink-sql-runner](https://github.com/DataSQRL/flink-sql-runner)
+(Apache 2.0).
 
 ---
 
@@ -35,17 +46,27 @@ require rebuilding the runner; minor/major bumps do.
 ## Usage
 
 ```bash
-java io.acosom.flink.sqlrunner.SqlRunnerMain /opt/flink/sql/my-pipeline.sql
+java io.acosom.flink.sqlrunner.SqlRunnerMain --sqlfile /opt/flink/sql/my-pipeline.sql
 ```
 
-In a Flink Kubernetes Operator `FlinkDeployment`, point the job spec at the
-runner JAR and pass the path to your mounted SQL file as the single argument:
+### CLI arguments
+
+| Flag | Default | What it does |
+|---|---|---|
+| `-s, --sqlfile` | — | Path to a SQL script to execute. |
+| `-p, --planfile` | — | Path to a [compiled Flink JSON plan](https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/dev/table/sql/compiled-plans/) to execute. Mutually exclusive with `--sqlfile`. |
+| `-c, --config-dir` | — | Directory containing a Flink configuration YAML file. |
+| `-u, --udfpath` | — | Directory of UDF JARs to register on the `TableEnvironment` before script execution. |
+| `-m, --mode` | `STREAMING` | Flink execution mode: `STREAMING`, `BATCH`, or `AUTOMATIC`. |
+
+In a Flink Kubernetes Operator `FlinkDeployment`:
 
 ```yaml
 spec:
   jarURI: local:///opt/flink/usrlib/flink-sql-runner.jar
   entryClass: io.acosom.flink.sqlrunner.SqlRunnerMain
   args:
+    - --sqlfile
     - /opt/flink/sql/my-pipeline.sql
 ```
 
@@ -111,6 +132,30 @@ Recognised hint properties:
 
 Auto-create only fires for `connector` values in `{kafka, upsert-kafka, upsert-kafka-selective}`.
 
+### Dead-letter-queue Kafka connectors
+
+If a Flink job hits a message it can't deserialize on a Kafka source, the
+default behavior is to fail the whole job. The bundled `kafka-safe` and
+`upsert-kafka-safe` connectors extend Flink's Kafka connectors with optional
+dead-letter-queue handling:
+
+```sql
+CREATE TABLE events_in (...) WITH (
+  'connector' = 'kafka-safe',          -- or 'upsert-kafka-safe'
+  'topic' = 'events',
+  'properties.bootstrap.servers' = '...',
+  'value.format' = 'avro-confluent',
+  'value.avro-confluent.url' = '...',
+  'scan.deser-failure.handler' = 'kafka',
+  'scan.deser-failure.topic'   = 'events-dlq'
+);
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `scan.deser-failure.handler` | `none` | `none` = fail the job (default Flink behavior). `log` = log and drop. `kafka` = forward the raw bytes to a DLQ topic. |
+| `scan.deser-failure.topic` | — | DLQ topic name. Required when handler is `kafka`. The DLQ producer reuses the source's broker config. |
+
 ---
 
 ## SQL parsing notes
@@ -153,16 +198,17 @@ mvn jib:dockerBuild # builds a container image based on the Flink runtime
 ## Project structure
 
 ```
-src/main/java/io/acosom/flink/sqlrunner/
-├── SqlRunnerMain.java                  # CLI entry point
-├── script/
-│   ├── ScriptParser.java               # Calcite parse + table-spec extraction
-│   ├── Script.java                     # parsed statements + sidecar table specs
-│   └── TableSpec.java                  # one CREATE TABLE's distilled info
-├── template/
-│   └── PlaceholderResolver.java        # @@VAR@@ substitution
-└── kafka/
-    └── TopicProvisioner.java           # acts on auto-create.* hints via Kafka AdminClient
+src/main/java/
+├── io/acosom/flink/sqlrunner/
+│   ├── SqlRunnerMain.java              # Picocli CLI entry point
+│   ├── script/                         # ScriptParser, Script, TableSpec
+│   ├── template/                       # PlaceholderResolver (@@VAR@@)
+│   ├── kafka/                          # TopicProvisioner (auto-create.*)
+│   └── connector/kafka/                # DeserFailureHandler + DLQ machinery
+└── org/apache/flink/streaming/connectors/kafka/table/
+    ├── SafeKafkaDynamicTableFactory.java       # registers 'kafka-safe'
+    ├── SafeUpsertKafkaDynamicTableFactory.java # registers 'upsert-kafka-safe'
+    └── SafeKafkaDynamicSource.java + helpers   # source with DLQ-aware deserializer
 ```
 
 ---
