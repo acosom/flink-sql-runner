@@ -1,5 +1,12 @@
 # flink-sql-runner
 
+[![CI](https://img.shields.io/github/actions/workflow/status/acosom/flink-sql-runner/ci.yml?branch=flink-1.20&style=flat-square&label=CI&logo=github)](https://github.com/acosom/flink-sql-runner/actions/workflows/ci.yml?query=branch%3Aflink-1.20)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](https://www.apache.org/licenses/LICENSE-2.0)
+[![Java](https://img.shields.io/badge/Java-17-007396?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/17/)
+[![Flink](https://img.shields.io/badge/Apache_Flink-1.20-E6526F?style=flat-square&logo=apacheflink&logoColor=white)](https://flink.apache.org/)
+[![Latest release](https://img.shields.io/github/v/tag/acosom/flink-sql-runner?filter=*flink-1.20*&style=flat-square&label=release&color=blueviolet)](https://github.com/acosom/flink-sql-runner/tags)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://github.com/acosom/flink-sql-runner/pulls)
+
 A standalone Flink job that loads a `.sql` script or a pre-compiled JSON plan
 from disk and executes it against a Flink `TableEnvironment`. Designed to be
 deployed once and pointed at any number of SQL pipelines without per-pipeline
