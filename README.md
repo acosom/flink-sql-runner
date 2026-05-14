@@ -13,6 +13,8 @@ Value-add features beyond plain `tEnv.executeSql(...)`:
 - **Auto-create Kafka topics** declared via `auto-create.*` hint properties on
   a `CREATE TABLE`. Hints are stripped before the statement reaches Flink so
   the planner doesn't complain about unknown options.
+- **`kafka-safe` and `upsert-kafka-safe` connectors** with dead-letter-queue
+  behavior — a single un-deserializable message no longer kills the job.
 - **UDF directory loading** — point the runner at a folder of JARs and they
   all get registered on the `TableEnvironment` before your SQL runs.
 - **Compiled-plan execution** — run a pre-compiled Flink JSON plan (more
@@ -20,11 +22,9 @@ Value-add features beyond plain `tEnv.executeSql(...)`:
 
 License: Apache 2.0.
 
-> [!NOTE]
-> This is the Flink 1.20 line. Some features (notably the `kafka-safe`
-> dead-letter-queue connectors) are only available on `main` (Flink 2.0)
-> because they depend on Kafka-connector APIs that don't exist in
-> `flink-connector-kafka 3.3.0-1.20`.
+The `kafka-safe` connector code is adapted from
+[DataSQRL/flink-sql-runner](https://github.com/DataSQRL/flink-sql-runner)
+(Apache 2.0).
 
 ---
 
@@ -132,6 +132,30 @@ Recognised hint properties:
 
 Auto-create only fires for `connector` values in `{kafka, upsert-kafka, upsert-kafka-selective}`.
 
+### Dead-letter-queue Kafka connectors
+
+If a Flink job hits a message it can't deserialize on a Kafka source, the
+default behavior is to fail the whole job. The bundled `kafka-safe` and
+`upsert-kafka-safe` connectors extend Flink's Kafka connectors with optional
+dead-letter-queue handling:
+
+```sql
+CREATE TABLE events_in (...) WITH (
+  'connector' = 'kafka-safe',          -- or 'upsert-kafka-safe'
+  'topic' = 'events',
+  'properties.bootstrap.servers' = '...',
+  'value.format' = 'avro-confluent',
+  'value.avro-confluent.url' = '...',
+  'scan.deser-failure.handler' = 'kafka',
+  'scan.deser-failure.topic'   = 'events-dlq'
+);
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `scan.deser-failure.handler` | `none` | `none` = fail the job (default Flink behavior). `log` = log and drop. `kafka` = forward the raw bytes to a DLQ topic. |
+| `scan.deser-failure.topic` | — | DLQ topic name. Required when handler is `kafka`. The DLQ producer reuses the source's broker config. |
+
 ---
 
 ## SQL parsing notes
@@ -174,11 +198,17 @@ mvn jib:dockerBuild # builds a container image based on the Flink runtime
 ## Project structure
 
 ```
-src/main/java/io/acosom/flink/sqlrunner/
-├── SqlRunnerMain.java                  # Picocli CLI entry point
-├── script/                             # ScriptParser, Script, TableSpec
-├── template/                           # PlaceholderResolver (@@VAR@@)
-└── kafka/                              # TopicProvisioner (auto-create.*)
+src/main/java/
+├── io/acosom/flink/sqlrunner/
+│   ├── SqlRunnerMain.java              # Picocli CLI entry point
+│   ├── script/                         # ScriptParser, Script, TableSpec
+│   ├── template/                       # PlaceholderResolver (@@VAR@@)
+│   ├── kafka/                          # TopicProvisioner (auto-create.*)
+│   └── connector/kafka/                # DeserFailureHandler + DLQ machinery
+└── org/apache/flink/streaming/connectors/kafka/table/
+    ├── SafeKafkaDynamicTableFactory.java       # registers 'kafka-safe'
+    ├── SafeUpsertKafkaDynamicTableFactory.java # registers 'upsert-kafka-safe'
+    └── SafeKafkaDynamicSource.java + helpers   # source with DLQ-aware deserializer
 ```
 
 ---
