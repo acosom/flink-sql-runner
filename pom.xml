@@ -35,6 +35,13 @@
         <mockito.version>5.11.0</mockito.version>
         <picocli.version>4.7.6</picocli.version>
         <auto.service.version>1.1.1</auto.service.version>
+        <!-- 1.21+ bundles docker-java that advertises a Docker API version
+             new enough for current Docker Engine releases (≥ v1.40). -->
+        <testcontainers.version>1.21.3</testcontainers.version>
+        <!-- Pinned to the protobuf-java version that flink-protobuf 1.20.4 was
+             built against, so the protoc that generates our test fixture
+             produces bytecode compatible with the runtime classpath. -->
+        <protoc.version>3.21.7</protoc.version>
         <jib-maven-plugin.version>3.4.0</jib-maven-plugin.version>
         <maven.deploy.skip>true</maven.deploy.skip>
         <jvm.add.opens>
@@ -95,12 +102,29 @@
             <artifactId>flink-avro</artifactId>
             <version>${flink.version}</version>
         </dependency>
+        <!-- Protobuf format support so `'format' = 'protobuf'` works out of the
+             box. Users supply their generated message classes by mounting a JAR
+             into /opt/flink/usrlib/ alongside the runner JAR (see README). -->
+        <dependency>
+            <groupId>org.apache.flink</groupId>
+            <artifactId>flink-protobuf</artifactId>
+            <version>${flink.version}</version>
+        </dependency>
 
         <!-- Parser stack used by the runner itself -->
         <dependency>
             <groupId>org.apache.flink</groupId>
             <artifactId>flink-sql-parser</artifactId>
             <version>${flink.version}</version>
+        </dependency>
+        <!-- calcite-core depends on calcite-linq4j at runtime but it's not
+             pulled transitively in the active resolution; without this the
+             shaded JAR is missing linq4j classes and Flink's user-code
+             classloader fails to load the runner with NoClassDefFoundError. -->
+        <dependency>
+            <groupId>org.apache.calcite</groupId>
+            <artifactId>calcite-linq4j</artifactId>
+            <version>1.32.0</version>
         </dependency>
         <dependency>
             <groupId>org.apache.commons</groupId>
@@ -197,10 +221,55 @@
             <version>1.5.6</version>
             <scope>test</scope>
         </dependency>
+
+        <!-- Integration test: local in-process Flink + real Kafka via testcontainers.
+             flink-clients provides the LocalExecutorFactory used when no remote
+             cluster is configured. NOTE: do not add flink-table-test-utils — it
+             pulls flink-table-planner-loader, which collides with the explicit
+             flink-table-planner_2.12 on the test classpath. -->
+        <dependency>
+            <groupId>org.apache.flink</groupId>
+            <artifactId>flink-clients</artifactId>
+            <version>${flink.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>kafka</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>redpanda</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <finalName>${project.artifactId}</finalName>
+        <!-- os-maven-plugin populates ${os.detected.classifier} (e.g. linux-x86_64)
+             which protobuf-maven-plugin needs to pick the right protoc binary. -->
+        <extensions>
+            <extension>
+                <groupId>kr.motd.maven</groupId>
+                <artifactId>os-maven-plugin</artifactId>
+                <version>1.7.1</version>
+            </extension>
+        </extensions>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -218,6 +287,9 @@
                 <version>3.2.5</version>
                 <configuration>
                     <argLine>${jvm.add.opens}</argLine>
+                    <excludes>
+                        <exclude>**/*IT.java</exclude>
+                    </excludes>
                 </configuration>
             </plugin>
 
@@ -291,8 +363,129 @@
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <version>0.8.12</version>
             </plugin>
+
+            <!-- Compiles src/test/proto/*.proto into target/generated-test-sources
+                 so the protobuf e2e test has a real generated message class to
+                 ship via /opt/flink/usrlib/. Test-scope only — the runner itself
+                 is schema-agnostic. -->
+            <plugin>
+                <groupId>org.xolstice.maven.plugins</groupId>
+                <artifactId>protobuf-maven-plugin</artifactId>
+                <version>0.6.1</version>
+                <configuration>
+                    <protocArtifact>com.google.protobuf:protoc:${protoc.version}:exe:${os.detected.classifier}</protocArtifact>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>test-compile</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Activate with `mvn verify -Pit` to run *IT.java integration tests
+             (Flink MiniCluster + testcontainers Kafka). Excluded from `mvn test`
+             so the default loop stays fast and Docker-free.
+
+             Shading is disabled in this profile because the fat JAR bundles a
+             second copy of Calcite (via flink-sql-parser) which collides with
+             the planner's bundled Calcite on the test classpath. Production
+             builds (`mvn package`) still shade as normal. -->
+        <profile>
+            <id>it</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-shade-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>default</id>
+                                <phase>none</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- Without forceCreation, jar:jar skips rebuilding the
+                         main artifact when target/classes hasn't changed —
+                         which means a fat JAR left behind by a prior
+                         `-Pe2e` run can leak onto the IT classpath and
+                         trigger Calcite shading conflicts. Forcing keeps
+                         profile switches `mvn clean`-free. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <configuration>
+                            <forceCreation>true</forceCreation>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <version>3.2.5</version>
+                        <configuration>
+                            <!-- api.version pins the Docker API version that
+                                 docker-java advertises. Without this it defaults
+                                 to 1.32, which Docker Engine ≥ 28 rejects. -->
+                            <argLine>${jvm.add.opens} -Dapi.version=1.45</argLine>
+                            <includes>
+                                <include>**/*IT.java</include>
+                            </includes>
+                            <!-- e2e IT needs the shaded fat JAR and a real
+                                 Flink cluster — it lives in its own profile. -->
+                            <excludes>
+                                <exclude>**/*E2EIT.java</exclude>
+                            </excludes>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- `mvn -Pe2e verify` runs the full end-to-end test: real Flink
+             JM+TM containers + Redpanda, submitting the shaded fat JAR via
+             `flink run` and exercising topic auto-create plus the DLQ flow.
+             Shade is left at its default phase so the fat JAR exists when
+             failsafe runs. The in-process *IT.java tests are excluded here
+             because they need the unshaded classpath. -->
+        <profile>
+            <id>e2e</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <version>3.2.5</version>
+                        <configuration>
+                            <argLine>${jvm.add.opens} -Dapi.version=1.45</argLine>
+                            <includes>
+                                <include>**/*E2EIT.java</include>
+                            </includes>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
     <repositories>
         <repository>

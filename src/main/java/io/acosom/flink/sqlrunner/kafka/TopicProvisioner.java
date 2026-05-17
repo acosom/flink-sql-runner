@@ -29,7 +29,8 @@ public final class TopicProvisioner {
     private static final Logger LOG = LoggerFactory.getLogger(TopicProvisioner.class);
 
     private static final Set<String> KAFKA_CONNECTORS = Set.of(
-            "kafka", "upsert-kafka", "upsert-kafka-selective");
+            "kafka", "kafka-safe",
+            "upsert-kafka", "upsert-kafka-safe", "upsert-kafka-selective");
 
     public void provision(TableSpec spec) throws Exception {
         if (!KAFKA_CONNECTORS.contains(spec.getConnector()) || !spec.isAutoCreateEnabled()) {
