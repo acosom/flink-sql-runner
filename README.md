@@ -1,5 +1,7 @@
 # flink-sql-runner
 
+![Flink SQL Runner](docs/flink-sql-runner-banner.png)
+
 [![CI](https://img.shields.io/github/actions/workflow/status/acosom/flink-sql-runner/ci.yml?branch=main&style=flat-square&label=CI&logo=github)](https://github.com/acosom/flink-sql-runner/actions/workflows/ci.yml?query=branch%3Amain)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Java](https://img.shields.io/badge/Java-17-007396?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/17/)
@@ -192,13 +194,48 @@ mvn jib:dockerBuild # builds a container image based on the Flink runtime
 ### What's in the fat JAR
 
 - Runner classes (`io.acosom.flink.sqlrunner.*`)
-- `flink-connector-kafka` + `flink-avro` + `flink-avro-confluent-registry` so
-  user SQL can reference Kafka tables with Avro / Schema Registry encoding
+- `flink-connector-kafka` + `flink-avro` + `flink-avro-confluent-registry` +
+  `flink-protobuf` — the three Kafka formats (JSON is built into the runtime)
+  work out of the box
 - Commons-lang3
 
 **Not included** by default:
-- `flink-protobuf` — add to your fork if your SQL uses `'format' = 'protobuf'`
-- Other Flink format/connector modules — add as needed
+- Other Flink format/connector modules (Parquet, ORC, JDBC, …) — add as needed
+
+### Shipping user schema JARs (Avro/Protobuf)
+
+`flink-protobuf` provides the format wiring; you still have to provide the
+generated message classes (`protoc`-output for protobuf, `avro-tools`-output
+for Avro SpecificRecord). The standard place to drop them in a production
+deployment is **`/opt/flink/usrlib/`** — the Flink Kubernetes Operator and
+application-mode images add everything in that directory to the user-code
+classloader automatically.
+
+A `FlinkDeployment` excerpt:
+
+```yaml
+spec:
+  podTemplate:
+    spec:
+      containers:
+        - name: flink-main-container
+          volumeMounts:
+            - { name: schemas, mountPath: /opt/flink/usrlib/schemas }
+      volumes:
+        - name: schemas
+          configMap: { name: my-proto-classes }
+```
+
+Your SQL then references the generated class by FQN:
+
+```sql
+CREATE TABLE events (...) WITH (
+  'connector' = 'kafka',
+  'format' = 'protobuf',
+  'protobuf.message-class-name' = 'com.example.events.OrderCreated',
+  ...
+);
+```
 
 ---
 
